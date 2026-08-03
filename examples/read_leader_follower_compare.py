@@ -5,9 +5,9 @@ import os
 import time
 from pathlib import Path
 
-from lerobot_teleoperator_fasionstar_pipermate import (
-    FasionStarPiperMateLeader,
-    FasionStarPiperMateLeaderConfig,
+from lerobot_teleoperator_rebot_arm_102 import (
+    RebotArm102Leader,
+    RebotArm102LeaderConfig,
 )
 from lerobot_robot_seeed_b601 import (
     SeeedB601DMFollower,
@@ -35,19 +35,13 @@ class PassiveSeeedB601RSFollower(SeeedB601RSFollower):
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Read PiperMate leader and B601 follower positions side by side."
+        description="Read reBot Arm 102 leader and B601 follower positions side by side."
     )
     parser.add_argument(
-        "--leader-port", required=True, help="PiperMate serial port, e.g. /dev/ttyUSB0"
+        "--leader-port", required=True, help="reBot Arm 102 serial port, e.g. /dev/ttyUSB0"
     )
-    parser.add_argument("--leader-id", default="pipermate_leader")
+    parser.add_argument("--leader-id", default="rebot_arm_102_leader")
     parser.add_argument("--leader-baudrate", type=int, default=1000000)
-    parser.add_argument(
-        "--leader-calibration-dir",
-        type=Path,
-        default=None,
-        help="Optional LeRobot calibration directory override for the PiperMate leader",
-    )
     parser.add_argument(
         "--follower-port",
         required=True,
@@ -55,7 +49,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--follower-id", default="b601_follower")
     parser.add_argument("--follower-type", choices=["dm", "rs"], default="dm")
-    parser.add_argument("--follower-can-adapter", default="socketcan")
+    parser.add_argument("--follower-can-adapter", default="socketcan", help="damian, socketcan")
     parser.add_argument("--follower-dm-serial-baud", type=int, default=921600)
     parser.add_argument(
         "--interval", type=float, default=0.2, help="Polling interval in seconds"
@@ -87,12 +81,11 @@ def make_follower(args: argparse.Namespace):
 def main() -> None:
     args = parse_args()
 
-    leader = FasionStarPiperMateLeader(
-        FasionStarPiperMateLeaderConfig(
+    leader = RebotArm102Leader(
+        RebotArm102LeaderConfig(
             id=args.leader_id,
             port=args.leader_port,
             baudrate=args.leader_baudrate,
-            calibration_dir=args.leader_calibration_dir,
         )
     )
     follower = make_follower(args)
@@ -103,11 +96,11 @@ def main() -> None:
     try:
         if not leader.is_calibrated:
             raise RuntimeError(
-                "No PiperMate calibration file found. Run examples/calibrate.py first."
+                "No reBot Arm 102 calibration file found. Run examples/calibrate.py first."
             )
 
-        directions = leader.config.joint_directions
         ranges = leader.config.joint_ranges
+        follower_directions = follower.config.joint_directions
 
         print("Reading leader/follower positions side by side. Press Ctrl+C to stop.")
         while True:
@@ -120,27 +113,27 @@ def main() -> None:
                 "Reading leader/follower positions side by side. Press Ctrl+C to stop.\n"
             )
             print(
-                f"{'joint':<16} {'raw':>8} {'dir':>4} {'directed':>9} "
-                f"{'range':>13} {'clamped':>8} {'follower':>9} {'delta':>8}"
+                f"{'joint':<16} {'raw':>8} {'range':>13} {'leader':>8} "
+                f"{'f.dir':>6} {'mapped':>8} {'follower':>9} {'delta':>8}"
             )
             print(
-                f"{'-' * 16} {'-' * 8} {'-' * 4} {'-' * 9} "
-                f"{'-' * 13} {'-' * 8} {'-' * 9} {'-' * 8}"
+                f"{'-' * 16} {'-' * 8} {'-' * 13} {'-' * 8} "
+                f"{'-' * 6} {'-' * 8} {'-' * 9} {'-' * 8}"
             )
 
             for joint in leader.motor_names:
                 raw = raw_positions[joint]
-                d = directions[joint]
-                directed = raw * d
                 r_min, r_max = ranges[joint]
-                clamped = leader_action[f"{joint}.pos"]
+                leader_pos = leader_action[f"{joint}.pos"]
+                follower_direction = follower_directions.get(joint, 1.0)
+                mapped = leader_pos * follower_direction
                 follower_pos = follower_obs[f"{joint}.pos"]
-                delta = follower_pos - clamped
+                delta = follower_pos - mapped
 
                 range_str = f"[{r_min},{r_max}]"
                 print(
-                    f"{joint:<16} {raw:8.2f} {d:>+4d} {directed:9.2f} "
-                    f"{range_str:>13} {clamped:8.2f} {follower_pos:9.2f} {delta:8.2f}"
+                    f"{joint:<16} {raw:8.2f} {range_str:>13} {leader_pos:8.2f} "
+                    f"{follower_direction:6.1f} {mapped:8.2f} {follower_pos:9.2f} {delta:8.2f}"
                 )
 
             time.sleep(args.interval)
